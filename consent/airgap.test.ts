@@ -91,4 +91,34 @@ describe("subscribeToAirgap", () => {
 
     expect(addEventListener).toHaveBeenCalledTimes(1);
   });
+
+  it("does not attach or report when cleaned up before Airgap is ready", () => {
+    let readyCallback: ((airgap: any) => void) | undefined;
+    const callbacks = {
+      onInitialConsent: vi.fn(),
+      onConsentChange: vi.fn(),
+    };
+
+    const cleanup = subscribeToAirgap(
+      {
+        airgap: {
+          ready: (callback: (airgap: any) => void) => {
+            readyCallback = callback;
+          },
+          getConsent: () => ({ purposes: {} }),
+        },
+      },
+      callbacks,
+    );
+
+    cleanup();
+
+    readyCallback?.({
+      getConsent: () => ({ purposes: {} }),
+      addEventListener: vi.fn(),
+    });
+
+    expect(callbacks.onInitialConsent).not.toHaveBeenCalled();
+    expect(callbacks.onConsentChange).not.toHaveBeenCalled();
+  });
 });

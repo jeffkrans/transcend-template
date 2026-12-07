@@ -43,6 +43,7 @@ const GTM_ID = process.env.GTM_ID;
 const GTM_PREVIEW_ID = process.env.GTM_PREVIEW_ID;
 const GTM_AUTH_TOKEN = process.env.GTM_AUTH_TOKEN;
 const SEGMENT_WRITE_KEY = process.env.SEGMENT_WRITE_KEY;
+const SEGMENT_SIGNALS_URL = process.env.NEXT_PUBLIC_SEGMENT_SIGNALS_URL;
 
 async function FooterSlot() {
   const footer = await getFooter();
@@ -220,6 +221,7 @@ export default async function RootLayout({
           gtmPreviewId={GTM_PREVIEW_ID}
           gtmAuthToken={GTM_AUTH_TOKEN}
           segmentWriteKey={SEGMENT_WRITE_KEY}
+          segmentSignalsUrl={SEGMENT_SIGNALS_URL}
         />
 
         <NuqsAdapter>

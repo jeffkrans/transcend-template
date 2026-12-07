@@ -42,6 +42,7 @@ function ensureConsentMiddlewareAttached(
 function initSegmentSignals(
   writeKey: string,
   consentRef: React.RefObject<boolean>,
+  signalsUrl?: string,
 ) {
   const win = window as AnalyticsWindow;
   const globalKey = "analytics";
@@ -124,7 +125,12 @@ function initSegmentSignals(
     script.async = true;
     script.setAttribute("data-global-segment-analytics-key", globalKey);
     script.src = `https://cdn.segment.com/analytics.js/v1/${key}/analytics.min.js`;
-    firstScript.parentNode!.insertBefore(script, firstScript);
+    const insertionPoint = firstScript?.parentNode;
+    if (insertionPoint) {
+      insertionPoint.insertBefore(script, firstScript);
+    } else {
+      document.head.appendChild(script);
+    }
     analytics._loadOptions = opts;
   };
 
@@ -132,14 +138,22 @@ function initSegmentSignals(
     win.signalsPluginReady = function (SignalsPlugin: new () => unknown) {
       const signalsPlugin = new SignalsPlugin();
       analytics.register(signalsPlugin);
-      analytics.load(key, opts);
     };
-    const signalsScript = document.createElement("script");
-    signalsScript.type = "text/javascript";
-    signalsScript.src =
-      "https://cdn.jsdelivr.net/npm/@segment/analytics-signals@latest/dist/umd/analytics-signals.umd.js";
-    signalsScript.async = true;
-    firstScript.parentNode!.insertBefore(signalsScript, firstScript);
+
+    if (signalsUrl) {
+      const signalsScript = document.createElement("script");
+      signalsScript.type = "text/javascript";
+      signalsScript.src = signalsUrl;
+      signalsScript.async = true;
+      const insertionPoint = firstScript?.parentNode;
+      if (insertionPoint) {
+        insertionPoint.insertBefore(signalsScript, firstScript);
+      } else {
+        document.head.appendChild(signalsScript);
+      }
+    }
+
+    analytics.load(key, opts);
   };
 
   ensureConsentMiddlewareAttached(consentRef);
@@ -156,12 +170,14 @@ type SegmentLoaderProps = {
   enabled: boolean;
   consentRef: React.RefObject<boolean>;
   writeKey?: string;
+  signalsUrl?: string;
 };
 
 export function SegmentLoader({
   enabled,
   consentRef,
   writeKey,
+  signalsUrl,
 }: SegmentLoaderProps) {
   const initializedRef = useRef(false);
 
@@ -191,8 +207,8 @@ export function SegmentLoader({
 
     initializedRef.current = true;
 
-    initSegmentSignals(writeKey, consentRef);
-  }, [enabled, writeKey, consentRef]);
+    initSegmentSignals(writeKey, consentRef, signalsUrl);
+  }, [enabled, writeKey, consentRef, signalsUrl]);
 
   return null;
 }

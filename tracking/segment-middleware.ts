@@ -4,6 +4,7 @@ type SegmentEventObj = {
   type: string;
   event?: string;
   traits?: Record<string, unknown>;
+  properties?: Record<string, unknown>;
 };
 
 export type SourceMiddlewareContext = {
@@ -17,10 +18,29 @@ export type SourceMiddlewareContext = {
 // consent was just revoked would block its own delivery.
 function isConsentReportEvent(obj: SegmentEventObj): boolean {
   if (obj.type === "identify") {
-    return typeof obj.traits?.consent_level === "string";
+    const keys = Object.keys(obj.traits ?? {});
+    const consentLevel = obj.traits?.consent_level;
+    const allowedConsentLevels = new Set([
+      "implicit",
+      "explicit_both",
+      "explicit_analytics_only",
+      "explicit_marketing_only",
+      "consent_removed",
+    ]);
+
+    return (
+      keys.length === 1 &&
+      keys[0] === "consent_level" &&
+      typeof consentLevel === "string" &&
+      allowedConsentLevels.has(consentLevel)
+    );
   }
 
-  return obj.type === "track" && obj.event === PREFERENCES_UPDATED_EVENT;
+  return (
+    obj.type === "track" &&
+    obj.event === PREFERENCES_UPDATED_EVENT &&
+    Object.keys(obj.properties ?? {}).length === 0
+  );
 }
 
 export function segmentConsentMiddleware(consentRef: React.RefObject<boolean>) {

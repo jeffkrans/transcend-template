@@ -29,6 +29,11 @@ export type TrackingConsentState = {
   advertisingGranted: boolean;
 };
 
+export type ConsentFailurePolicy = "fail_closed";
+
+export const DEFAULT_CONSENT_FAILURE_POLICY: ConsentFailurePolicy =
+  "fail_closed";
+
 export function getConsentLevel(
   consent: AnalyticsConsent,
   mapping: ConsentPurposeMapping = DEFAULT_CONSENT_PURPOSE_MAPPING,
@@ -38,6 +43,8 @@ export function getConsentLevel(
 
   if (
     !consent.confirmed ||
+    analyticsValue === undefined ||
+    advertisingValue === undefined ||
     analyticsValue === "Auto" ||
     advertisingValue === "Auto"
   ) {
@@ -53,6 +60,10 @@ export function getConsentLevel(
   return "consent_removed";
 }
 
+function resolveGrantedValue(value: ConsentPurposeValue | undefined): boolean {
+  return value === true || value === "Auto";
+}
+
 export function resolveTrackingConsent(
   consent: AnalyticsConsent | undefined,
   mapping: ConsentPurposeMapping = DEFAULT_CONSENT_PURPOSE_MAPPING,
@@ -60,15 +71,18 @@ export function resolveTrackingConsent(
   if (!consent) {
     return {
       consentLevel: "implicit",
-      analyticsGranted: true,
-      advertisingGranted: true,
+      analyticsGranted: false,
+      advertisingGranted: false,
     };
   }
 
+  const analyticsValue = consent.purposes[mapping.analytics];
+  const advertisingValue = consent.purposes[mapping.advertising];
+
   return {
     consentLevel: getConsentLevel(consent, mapping),
-    analyticsGranted: consent.purposes[mapping.analytics] !== false,
-    advertisingGranted: consent.purposes[mapping.advertising] !== false,
+    analyticsGranted: resolveGrantedValue(analyticsValue),
+    advertisingGranted: resolveGrantedValue(advertisingValue),
   };
 }
 

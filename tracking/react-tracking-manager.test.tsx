@@ -560,4 +560,18 @@ describe("ReactTrackingManager", () => {
       expect(window.analytics?.identify).toHaveBeenCalledTimes(1);
     });
   });
+
+  it("fails closed when consent is missing or unconfirmed", async () => {
+    mockAirgap({
+      purposes: {},
+    });
+
+    render(<TrackingManager />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("segment-loader").textContent).toBe("false");
+
+      expect(screen.getByTestId("gtm-loader").textContent).toBe("false");
+    });
+  });
 });

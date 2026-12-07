@@ -103,4 +103,54 @@ describe("segmentConsentMiddleware", () => {
 
     expect(next).not.toHaveBeenCalled();
   });
+
+  it("blocks identify calls with consent_level plus extra traits", () => {
+    const next = vi.fn();
+    const payload = {
+      obj: {
+        type: "identify",
+        traits: {
+          consent_level: "consent_removed",
+          email: "person@example.com",
+        },
+      },
+    };
+
+    segmentConsentMiddleware({ current: false } as React.RefObject<boolean>)({
+      payload,
+      next,
+    });
+
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("blocks preferences_updated tracks with extra properties", () => {
+    const next = vi.fn();
+    const payload = {
+      obj: {
+        type: "track",
+        event: "preferences_updated",
+        properties: { source: "preference-center" },
+      },
+    };
+
+    segmentConsentMiddleware({ current: false } as React.RefObject<boolean>)({
+      payload,
+      next,
+    });
+
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("blocks an unknown consent-level value", () => {
+    const next = vi.fn();
+    segmentConsentMiddleware({ current: false } as React.RefObject<boolean>)({
+      payload: {
+        obj: { type: "identify", traits: { consent_level: "unknown_level" } },
+      },
+      next,
+    });
+
+    expect(next).not.toHaveBeenCalled();
+  });
 });

@@ -6,7 +6,10 @@ import { SegmentLoader } from "./segment-loader";
 import { GtmLoader } from "./gtm-loader";
 import {
   resolveTrackingConsent,
+  DEFAULT_CONSENT_FAILURE_POLICY,
+  DEFAULT_CONSENT_PURPOSE_MAPPING,
   type AnalyticsConsent,
+  type ConsentFailurePolicy,
   type ConsentPurposeMapping,
   type TrackingConsentState,
 } from "../consent/analytics-consent";
@@ -21,6 +24,10 @@ import {
   DEFAULT_PROVIDER_REGISTRY,
   resolveProviderConsentState,
 } from "./provider-registry";
+import {
+  validateReportedConsentPurposes,
+  validateTemplateStartupConfig,
+} from "./startup-validation";
 
 declare global {
   interface Window {
@@ -47,7 +54,9 @@ type ReactTrackingManagerProps = {
   gtmPreviewId?: string;
   gtmAuthToken?: string;
   segmentWriteKey?: string;
+  segmentSignalsUrl?: string;
   consentPurposeMapping?: ConsentPurposeMapping;
+  consentFailurePolicy?: ConsentFailurePolicy;
 };
 
 export function ReactTrackingManager({
@@ -55,7 +64,9 @@ export function ReactTrackingManager({
   gtmPreviewId,
   gtmAuthToken,
   segmentWriteKey,
+  segmentSignalsUrl,
   consentPurposeMapping,
+  consentFailurePolicy = DEFAULT_CONSENT_FAILURE_POLICY,
 }: ReactTrackingManagerProps) {
   const [segmentAllowed, setSegmentAllowed] = useState(false);
   const [gtmAllowed, setGtmAllowed] = useState(false);
@@ -98,6 +109,31 @@ export function ReactTrackingManager({
     consent: AnalyticsConsent | undefined,
     isLiveChange: boolean,
   ) {
+    const effectiveMapping =
+      consentPurposeMapping ?? DEFAULT_CONSENT_PURPOSE_MAPPING;
+
+    if (consent) {
+      const purposeErrors = validateReportedConsentPurposes(
+        consent.purposes,
+        effectiveMapping,
+      );
+
+      if (purposeErrors.length > 0) {
+        for (const error of purposeErrors) {
+          console.error(`[Consent template] ${error}`);
+        }
+
+        const deniedState: TrackingConsentState = {
+          consentLevel: "implicit",
+          analyticsGranted: false,
+          advertisingGranted: false,
+        };
+        updateGoogleConsent(deniedState);
+        syncConsent(deniedState);
+        return;
+      }
+    }
+
     const state = resolveTrackingConsent(consent, consentPurposeMapping);
 
     updateGoogleConsent(state);
@@ -111,6 +147,27 @@ export function ReactTrackingManager({
   }
 
   useEffect(() => {
+    const validation = validateTemplateStartupConfig({
+      consentFailurePolicy,
+      consentPurposeMapping,
+      gtmId,
+      gtmPreviewId,
+      gtmAuthToken,
+    });
+
+    if (!validation.valid) {
+      for (const error of validation.errors) {
+        console.error(`[Consent template] ${error}`);
+      }
+
+      syncConsent({
+        consentLevel: "implicit",
+        analyticsGranted: false,
+        advertisingGranted: false,
+      });
+      return;
+    }
+
     return subscribeToAirgap(window, {
       onInitialConsent: (consent) => handleConsent(consent, false),
       onConsentChange: (consent) => handleConsent(consent, true),
@@ -128,6 +185,7 @@ export function ReactTrackingManager({
         enabled={segmentAllowed}
         consentRef={segmentConsentRef}
         writeKey={segmentWriteKey}
+        signalsUrl={segmentSignalsUrl}
       />
 
       {/* Initialize GTM only after Airgap consent evaluation. */}

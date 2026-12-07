@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 
 import { GtmLoader } from "./gtm-loader";
@@ -133,5 +133,29 @@ describe("GtmLoader", () => {
 
     expect(window.dataLayer).toBeDefined();
     expect(Array.isArray(window.dataLayer)).toBe(true);
+  });
+  it("appends GTM to the document head when no script element exists", () => {
+    document.head.innerHTML = "";
+    render(<GtmLoader enabled={true} gtmId="GTM-TEST" />);
+
+    const script = document.querySelector(
+      'script[src*="googletagmanager.com/gtm.js"]',
+    );
+
+    expect(script?.parentElement).toBe(document.head);
+  });
+
+  it("fails closed for incomplete preview credentials", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    render(<GtmLoader enabled={true} gtmId="GTM-TEST" previewId="preview" />);
+
+    expect(window.dataLayer).toHaveLength(0);
+    expect(
+      document.querySelector('script[src*="googletagmanager.com/gtm.js"]'),
+    ).toBeNull();
+    expect(errorSpy).toHaveBeenCalled();
+
+    errorSpy.mockRestore();
   });
 });

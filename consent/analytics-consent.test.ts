@@ -7,11 +7,17 @@ import {
 } from "./analytics-consent";
 
 describe("tracking consent resolution", () => {
-  it("treats unavailable consent as implicit and enabled", () => {
+  it("fails closed for unavailable or missing consent", () => {
     expect(resolveTrackingConsent(undefined)).toEqual({
       consentLevel: "implicit",
-      analyticsGranted: true,
-      advertisingGranted: true,
+      analyticsGranted: false,
+      advertisingGranted: false,
+    });
+
+    expect(resolveTrackingConsent({ confirmed: false, purposes: {} })).toEqual({
+      consentLevel: "implicit",
+      analyticsGranted: false,
+      advertisingGranted: false,
     });
   });
 
@@ -79,6 +85,52 @@ describe("tracking consent resolution", () => {
       }),
     ).toEqual({
       consentLevel: "explicit_analytics_only",
+      analyticsGranted: true,
+      advertisingGranted: false,
+    });
+  });
+
+  it("normalizes Auto to granted while keeping the consent level implicit", () => {
+    const consent = {
+      confirmed: true,
+      purposes: { Analytics: "Auto" as const, Advertising: "Auto" as const },
+    };
+
+    expect(getConsentLevel(consent)).toBe("implicit");
+    expect(resolveTrackingConsent(consent)).toEqual({
+      consentLevel: "implicit",
+      analyticsGranted: true,
+      advertisingGranted: true,
+    });
+  });
+
+  it("grants Auto for one purpose but honors explicit false for the other", () => {
+    const consent = {
+      confirmed: true,
+      purposes: { Analytics: "Auto" as const, Advertising: false },
+    };
+
+    expect(resolveTrackingConsent(consent)).toEqual({
+      consentLevel: "implicit",
+      analyticsGranted: true,
+      advertisingGranted: false,
+    });
+  });
+
+  it("fails closed when required purpose names are missing", () => {
+    expect(resolveTrackingConsent({ confirmed: true, purposes: {} })).toEqual({
+      consentLevel: "implicit",
+      analyticsGranted: false,
+      advertisingGranted: false,
+    });
+
+    expect(
+      resolveTrackingConsent({
+        confirmed: true,
+        purposes: { Analytics: true },
+      }),
+    ).toEqual({
+      consentLevel: "implicit",
       analyticsGranted: true,
       advertisingGranted: false,
     });

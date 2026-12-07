@@ -15,6 +15,7 @@ This template separates consent logic from framework and provider integrations.
 - `GTM_PREVIEW_ID` — optional GTM preview ID
 - `GTM_AUTH_TOKEN` — optional GTM preview auth token
 - `SEGMENT_WRITE_KEY` — Segment source write key
+- `NEXT_PUBLIC_SEGMENT_SIGNALS_URL` — optional, approved/pinned URL for the Segment Signals UMD plugin
 
 GTM preview credentials must be supplied together. Production should use `GTM_ID` only.
 
@@ -31,12 +32,12 @@ GTM preview credentials must be supplied together. Production should use `GTM_ID
 
 ## Consent behavior
 
-The default template intentionally uses a conservative explicit opt-out rule:
+The default template normalizes purpose values as follows:
 
-- Analytics is granted unless `purposes[analyticsPurpose] === false`.
-- Advertising is granted unless `purposes[advertisingPurpose] === false`.
-- Missing consent, implicit consent, and `"Auto"` values follow the template's configured default behavior.
-- Jurisdiction-specific consent rules must be confirmed with the client and legal/privacy owners before deployment.
+- Analytics and advertising are granted for explicit `true` or Transcend `"Auto"` values.
+- Explicit `false` denies the corresponding purpose.
+- Missing purpose values and unavailable consent deny tracking.
+- `"Auto"` remains an implicit consent level for reporting, distinct from explicit consent.
 
 This default may not be appropriate in every jurisdiction or for every client configuration.
 
@@ -66,3 +67,10 @@ Run the project test suite in the full application workspace. Minimum coverage:
 - Verify live consent changes stop and resume providers correctly.
 - Verify scripts initialize once under React Strict Mode.
 - Inspect network requests in production-like environments.
+
+## Startup validation
+
+- Purpose mappings must contain distinct, non-empty analytics and advertising names.
+- Missing required purpose values fail closed and report implicit consent.
+- GTM IDs must use the `GTM-XXXXXX` format.
+- GTM preview ID and auth token must be supplied together.

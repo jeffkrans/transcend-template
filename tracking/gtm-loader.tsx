@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { validateGtmConfig } from "./startup-validation";
 
 declare global {
   interface Window {
@@ -21,6 +22,14 @@ type GtmLoaderProps = {
 };
 
 function initGtm(gtmId: string, previewId?: string, authToken?: string) {
+  const configErrors = validateGtmConfig(gtmId, previewId, authToken);
+  if (configErrors.length > 0) {
+    for (const error of configErrors) {
+      console.error(`[Consent template] ${error}`);
+    }
+    return;
+  }
+
   window.dataLayer = window.dataLayer || [];
 
   window.dataLayer.push({
@@ -43,7 +52,12 @@ function initGtm(gtmId: string, previewId?: string, authToken?: string) {
 
   script.src = `https://www.googletagmanager.com/gtm.js?id=${gtmId}${previewParams}`;
 
-  firstScript.parentNode?.insertBefore(script, firstScript);
+  const insertionPoint = firstScript?.parentNode;
+  if (insertionPoint) {
+    insertionPoint.insertBefore(script, firstScript);
+  } else {
+    document.head.appendChild(script);
+  }
 }
 
 export function GtmLoader({
@@ -56,6 +70,14 @@ export function GtmLoader({
 
   useEffect(() => {
     if (!enabled || !gtmId || initializedRef.current) {
+      return;
+    }
+
+    const configErrors = validateGtmConfig(gtmId, previewId, authToken);
+    if (configErrors.length > 0) {
+      for (const error of configErrors) {
+        console.error(`[Consent template] ${error}`);
+      }
       return;
     }
 

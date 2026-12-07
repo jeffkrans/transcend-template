@@ -23,16 +23,20 @@ export function subscribeToAirgap(
   target: AirgapWindow,
   callbacks: AirgapConsentCallbacks,
 ): () => void {
-  let cleanup: (() => void) | undefined;
+  let active = true;
+  let instanceCleanup: (() => void) | undefined;
 
   target.airgap?.ready((airgap) => {
+    if (!active) {
+      return;
+    }
+
     if (airgap.__consentTrackingAttached) {
       return;
     }
 
     airgap.__consentTrackingAttached = true;
 
-    let active = true;
     const onConsentChange = () => {
       if (active) {
         callbacks.onConsentChange(airgap.getConsent());
@@ -47,12 +51,18 @@ export function subscribeToAirgap(
 
     airgap.addEventListener("consent-change", onConsentChange);
 
-    cleanup = () => {
-      active = false;
+    instanceCleanup = () => {
       airgap.removeEventListener?.("consent-change", onConsentChange);
       airgap.__consentTrackingAttached = false;
     };
   });
 
-  return () => cleanup?.();
+  return () => {
+    if (!active) {
+      return;
+    }
+
+    active = false;
+    instanceCleanup?.();
+  };
 }
