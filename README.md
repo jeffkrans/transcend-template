@@ -5,8 +5,8 @@ This template separates consent logic from framework and provider integrations.
 ## Structure
 
 - `consent/` — framework-independent consent resolution, Airgap subscription, and consent reporting
-- `tracking/` — React and provider integration adapters
-- `layout.tsx` — Next.js example for loading Airgap and bootstrapping Google Consent Mode
+- `tracking/` — provider integrations and React adapters; not every file here is React-specific
+- `layout.tsx` — Next.js app wiring for loading Airgap and bootstrapping Google Consent Mode
 
 ## Required environment variables
 
@@ -18,6 +18,16 @@ This template separates consent logic from framework and provider integrations.
 - `NEXT_PUBLIC_SEGMENT_SIGNALS_URL` — optional, approved/pinned URL for the Segment Signals UMD plugin
 
 GTM preview credentials must be supplied together. Production should use `GTM_ID` only.
+
+## Reuse in other projects
+
+The consent logic in `consent/` can be reused independently of React. The provider registry and integrations in `tracking/` can also be reused when the target project uses the same providers, but the loaders and `ReactTrackingManager` use React hooks and component lifecycles.
+
+- For another React or Next.js app, reuse the relevant consent and tracking modules, then adapt the app wiring and configuration.
+- For a non-React app, reuse the consent logic and applicable provider behavior, but provide a platform-specific adapter instead of the React components. `segment-middleware.ts` also has a React type dependency through `React.RefObject`.
+- Treat purpose names, provider credentials, consent/reporting rules, and `layout.tsx` as project-specific configuration or wiring.
+
+Keep the current structure until another framework adapter is needed; split out framework-specific directories when there is a concrete second implementation to support.
 
 ## Setup sequence
 
