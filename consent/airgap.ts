@@ -1,4 +1,4 @@
-import type { AnalyticsConsent } from "./analytics-consent";
+import type { AnalyticsConsent } from "./consent";
 
 export type AirgapInstance = {
   getConsent: () => AnalyticsConsent | undefined;
@@ -13,6 +13,10 @@ export type AirgapWindow = {
     getConsent: () => AnalyticsConsent | undefined;
   };
 };
+
+declare global {
+  interface Window extends AirgapWindow {}
+}
 
 export type AirgapConsentCallbacks = {
   onInitialConsent: (consent: AnalyticsConsent | undefined) => void;

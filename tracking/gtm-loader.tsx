@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { validateGtmConfig } from "./startup-validation";
 
 declare global {
   interface Window {
@@ -21,12 +20,29 @@ type GtmLoaderProps = {
   authToken?: string;
 };
 
+function getGtmConfigErrors(
+  gtmId: string,
+  previewId?: string,
+  authToken?: string,
+): string[] {
+  const errors: string[] = [];
+
+  if (!/^GTM-[A-Z0-9]+$/i.test(gtmId.trim())) {
+    errors.push("GTM ID must use the GTM-XXXXXX format.");
+  }
+  if (Boolean(previewId) !== Boolean(authToken)) {
+    errors.push("GTM preview ID and auth token must be supplied together.");
+  }
+
+  return errors;
+}
+
 function initGtm(gtmId: string, previewId?: string, authToken?: string) {
-  const configErrors = validateGtmConfig(gtmId, previewId, authToken);
-  if (configErrors.length > 0) {
-    for (const error of configErrors) {
-      console.error(`[Consent template] ${error}`);
-    }
+  if (
+    document.querySelector(
+      `script[data-consent-template-gtm-id="${gtmId}"]`,
+    )
+  ) {
     return;
   }
 
@@ -42,6 +58,7 @@ function initGtm(gtmId: string, previewId?: string, authToken?: string) {
   const script = document.createElement("script");
 
   script.async = true;
+  script.setAttribute("data-consent-template-gtm-id", gtmId);
 
   // gtm_auth/gtm_preview only apply to a GTM preview/debug environment --
   // production should hit the published container with just the ID.
@@ -73,7 +90,7 @@ export function GtmLoader({
       return;
     }
 
-    const configErrors = validateGtmConfig(gtmId, previewId, authToken);
+    const configErrors = getGtmConfigErrors(gtmId, previewId, authToken);
     if (configErrors.length > 0) {
       for (const error of configErrors) {
         console.error(`[Consent template] ${error}`);

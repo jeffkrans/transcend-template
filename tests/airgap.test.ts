@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { subscribeToAirgap } from "./airgap";
+import { subscribeToAirgap } from "../consent/airgap";
 
 describe("subscribeToAirgap", () => {
   it("reports initial consent and subsequent consent changes", async () => {

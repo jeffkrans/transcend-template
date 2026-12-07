@@ -1,4 +1,4 @@
-import { PREFERENCES_UPDATED_EVENT } from "../consent/consent-reporting";
+import { PREFERENCES_UPDATED_EVENT } from "../optional/consent-reporting";
 
 type SegmentEventObj = {
   type: string;
@@ -12,7 +12,7 @@ export type SourceMiddlewareContext = {
   next: (payload: unknown) => void;
 };
 
-// The identify+track pair ReactTrackingManager sends to report the user's
+// The optional identify+track pair TrackingManager sends to report the user's
 // current consent_level -- including "consent_removed" -- must reach
 // Segment even when consentRef.current is false; otherwise reporting that
 // consent was just revoked would block its own delivery.
@@ -43,9 +43,15 @@ function isConsentReportEvent(obj: SegmentEventObj): boolean {
   );
 }
 
-export function segmentConsentMiddleware(consentRef: React.RefObject<boolean>) {
+export function segmentConsentMiddleware(
+  consentRef: { current: boolean },
+  allowConsentReporting = false,
+) {
   return ({ payload, next }: SourceMiddlewareContext) => {
-    if (!consentRef.current && !isConsentReportEvent(payload.obj)) {
+    if (
+      !consentRef.current &&
+      (!allowConsentReporting || !isConsentReportEvent(payload.obj))
+    ) {
       return;
     }
 

@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 
-import { GtmLoader } from "./gtm-loader";
+import { GtmLoader } from "../tracking/gtm-loader";
 
 const GTM_PROPS = {
   gtmId: "GTM-TEST",
@@ -112,6 +112,19 @@ describe("GtmLoader", () => {
     expect(scripts).toHaveLength(1);
   });
 
+  it("does not initialize the same GTM container again after remount", () => {
+    const firstRender = render(<GtmLoader enabled={true} {...GTM_PROPS} />);
+    firstRender.unmount();
+    render(<GtmLoader enabled={true} {...GTM_PROPS} />);
+
+    expect(window.dataLayer).toHaveLength(1);
+    expect(
+      document.querySelectorAll(
+        'script[data-consent-template-gtm-id="GTM-TEST"]',
+      ),
+    ).toHaveLength(1);
+  });
+
   it("initializes GTM when enabled changes from false to true", () => {
     const { rerender } = render(<GtmLoader enabled={false} {...GTM_PROPS} />);
 
@@ -155,6 +168,22 @@ describe("GtmLoader", () => {
       document.querySelector('script[src*="googletagmanager.com/gtm.js"]'),
     ).toBeNull();
     expect(errorSpy).toHaveBeenCalled();
+
+    errorSpy.mockRestore();
+  });
+
+  it("fails closed for an invalid GTM ID", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    render(<GtmLoader enabled={true} gtmId="invalid" />);
+
+    expect(window.dataLayer).toHaveLength(0);
+    expect(
+      document.querySelector('script[src*="googletagmanager.com/gtm.js"]'),
+    ).toBeNull();
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[Consent template] GTM ID must use the GTM-XXXXXX format.",
+    );
 
     errorSpy.mockRestore();
   });

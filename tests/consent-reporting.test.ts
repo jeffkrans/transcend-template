@@ -3,7 +3,7 @@ import {
   getConsentIdentifyTraits,
   PREFERENCES_UPDATED_EVENT,
   shouldReportPreferencesUpdated,
-} from "./consent-reporting";
+} from "../optional/consent-reporting";
 
 describe("consent reporting", () => {
   it("creates consent-level identify traits", () => {

@@ -3,12 +3,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render } from "@testing-library/react";
 
-import { SegmentLoader } from "./segment-loader";
+import { SegmentLoader } from "../tracking/segment-loader";
 
 const TEST_WRITE_KEY = "test-write-key";
+const TEST_SIGNALS_URL = "https://example.com/signals.js";
 
 // Tests only care about `enabled` gating script load; the ref's value just
-// needs to stay in sync with it, mirroring how ReactTrackingManager uses it.
+// needs to stay in sync with it, mirroring how TrackingManager uses it.
 function makeConsentRef(value: boolean) {
   return { current: value };
 }
@@ -18,6 +19,8 @@ describe("SegmentLoader", () => {
     // Reset analytics between tests
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     delete (window as any).analytics;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    delete (window as any).signalsPluginReady;
 
     const script = document.createElement("script");
     document.head.appendChild(script);
@@ -26,6 +29,7 @@ describe("SegmentLoader", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    vi.useRealTimers();
 
     document.head.innerHTML = "";
     document.body.innerHTML = "";
@@ -190,7 +194,8 @@ describe("SegmentLoader", () => {
 
     expect(script?.getAttribute("src")).toContain(TEST_WRITE_KEY);
   });
-  it("registers signalsPluginReady when loading with signals", () => {
+
+  it("does not initialize optional Signals when no URL is configured", () => {
     render(
       <SegmentLoader
         enabled={true}
@@ -200,12 +205,26 @@ describe("SegmentLoader", () => {
     );
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const analytics = (window as any).analytics;
-
-    analytics.loadWithSignals(TEST_WRITE_KEY);
+    expect((window as any).signalsPluginReady).toBeUndefined();
+  });
+  it("registers signalsPluginReady when loading with signals", () => {
+    render(
+      <SegmentLoader
+        enabled={true}
+        consentRef={makeConsentRef(true)}
+        writeKey={TEST_WRITE_KEY}
+        signalsUrl={TEST_SIGNALS_URL}
+      />,
+    );
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect((window as any).signalsPluginReady).toBeTypeOf("function");
+    expect(
+      document.querySelector(`script[src="${TEST_SIGNALS_URL}"]`),
+    ).toBeTruthy();
+    expect(
+      document.querySelector('script[src*="cdn.segment.com/analytics.js"]'),
+    ).toBeNull();
   });
   it("registers the Signals plugin and loads Segment when signalsPluginReady is invoked", () => {
     render(
@@ -213,6 +232,7 @@ describe("SegmentLoader", () => {
         enabled={true}
         consentRef={makeConsentRef(true)}
         writeKey={TEST_WRITE_KEY}
+        signalsUrl={TEST_SIGNALS_URL}
       />,
     );
 
@@ -221,8 +241,7 @@ describe("SegmentLoader", () => {
 
     analytics.register = vi.fn();
     analytics.load = vi.fn();
-
-    analytics.loadWithSignals(TEST_WRITE_KEY);
+    expect(analytics.load).not.toHaveBeenCalled();
 
     class MockSignalsPlugin {}
 
@@ -230,9 +249,126 @@ describe("SegmentLoader", () => {
     (window as any).signalsPluginReady(MockSignalsPlugin);
 
     expect(analytics.register).toHaveBeenCalledTimes(1);
+    expect(analytics.load).toHaveBeenCalledWith(TEST_WRITE_KEY, undefined);
+  });
+
+  it("defers Analytics.js after consent is withdrawn while Signals loads, then starts after consent returns", () => {
+    const consentRef = makeConsentRef(true);
+    const { rerender } = render(
+      <SegmentLoader
+        enabled={true}
+        consentRef={consentRef}
+        writeKey={TEST_WRITE_KEY}
+        signalsUrl={TEST_SIGNALS_URL}
+      />,
+    );
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const analytics = (window as any).analytics;
+    analytics.register = vi.fn();
+    analytics.load = vi.fn();
+
+    consentRef.current = false;
+    class MockSignalsPlugin {}
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (window as any).signalsPluginReady(MockSignalsPlugin);
+
+    expect(analytics.load).not.toHaveBeenCalled();
+
+    rerender(
+      <SegmentLoader
+        enabled={false}
+        consentRef={consentRef}
+        writeKey={TEST_WRITE_KEY}
+        signalsUrl={TEST_SIGNALS_URL}
+      />,
+    );
+    consentRef.current = true;
+    rerender(
+      <SegmentLoader
+        enabled={true}
+        consentRef={consentRef}
+        writeKey={TEST_WRITE_KEY}
+        signalsUrl={TEST_SIGNALS_URL}
+      />,
+    );
 
     expect(analytics.load).toHaveBeenCalledWith(TEST_WRITE_KEY, undefined);
   });
+
+  it("falls back to loading Segment if the Signals script fails", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    render(
+      <SegmentLoader
+        enabled={true}
+        consentRef={makeConsentRef(true)}
+        writeKey={TEST_WRITE_KEY}
+        signalsUrl={TEST_SIGNALS_URL}
+      />,
+    );
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const analytics = (window as any).analytics;
+    analytics.load = vi.fn();
+    analytics.loadWithSignals(TEST_WRITE_KEY);
+
+    document
+      .querySelector(`script[src="${TEST_SIGNALS_URL}"]`)
+      ?.dispatchEvent(new Event("error"));
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      `[Consent template] Failed to load Segment Signals from ${TEST_SIGNALS_URL}.`,
+    );
+    expect(analytics.load).toHaveBeenCalledWith(TEST_WRITE_KEY, undefined);
+    errorSpy.mockRestore();
+  });
+
+  it("defers the Analytics.js fallback after consent is withdrawn, then starts it after consent returns", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const consentRef = makeConsentRef(true);
+    const { rerender } = render(
+      <SegmentLoader
+        enabled={true}
+        consentRef={consentRef}
+        writeKey={TEST_WRITE_KEY}
+        signalsUrl={TEST_SIGNALS_URL}
+      />,
+    );
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const analytics = (window as any).analytics;
+    analytics.load = vi.fn();
+
+    consentRef.current = false;
+    document
+      .querySelector(`script[src="${TEST_SIGNALS_URL}"]`)
+      ?.dispatchEvent(new Event("error"));
+
+    expect(analytics.load).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      `[Consent template] Failed to load Segment Signals from ${TEST_SIGNALS_URL}.`,
+    );
+
+    rerender(
+      <SegmentLoader
+        enabled={false}
+        consentRef={consentRef}
+        writeKey={TEST_WRITE_KEY}
+        signalsUrl={TEST_SIGNALS_URL}
+      />,
+    );
+    consentRef.current = true;
+    rerender(
+      <SegmentLoader
+        enabled={true}
+        consentRef={consentRef}
+        writeKey={TEST_WRITE_KEY}
+        signalsUrl={TEST_SIGNALS_URL}
+      />,
+    );
+
+    expect(analytics.load).toHaveBeenCalledWith(TEST_WRITE_KEY, undefined);
+    errorSpy.mockRestore();
+  });
+
   describe("consent middleware on externally-loaded analytics", () => {
     it("attaches the consent middleware to a pre-existing analytics instance even when disabled", () => {
       const addSourceMiddleware = vi.fn();
@@ -283,7 +419,7 @@ describe("SegmentLoader", () => {
       expect(addSourceMiddleware).toHaveBeenCalledTimes(1);
     });
 
-    it("waits for an analytics instance that appears after mount, up to the poll timeout", () => {
+    it("does not poll for an externally-owned instance that appears later", () => {
       vi.useFakeTimers();
       const addSourceMiddleware = vi.fn();
 
@@ -295,36 +431,14 @@ describe("SegmentLoader", () => {
         />,
       );
 
-      // Nothing to attach to yet.
+      // Segment is expected to be initialized by one owner.
       expect(addSourceMiddleware).not.toHaveBeenCalled();
 
-      // Simulate a GTM tag's asynchronously-loaded script bootstrapping
-      // Segment shortly after this component's own mount-time check ran.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (window as any).analytics = { invoked: true, addSourceMiddleware };
 
-      vi.advanceTimersByTime(250);
-
-      expect(addSourceMiddleware).toHaveBeenCalledTimes(1);
-
-      vi.useRealTimers();
-    });
-
-    it("gives up polling after the timeout if no analytics instance ever appears", () => {
-      vi.useFakeTimers();
-
-      render(
-        <SegmentLoader
-          enabled={false}
-          consentRef={makeConsentRef(false)}
-          writeKey={TEST_WRITE_KEY}
-        />,
-      );
-
       vi.advanceTimersByTime(10_000);
-
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      expect((window as any).analytics).toBeUndefined();
+      expect(addSourceMiddleware).not.toHaveBeenCalled();
 
       vi.useRealTimers();
     });

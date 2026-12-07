@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { loadSegmentSignals } from "../optional/segment-signals";
 import { segmentConsentMiddleware } from "./segment-middleware";
 
-// Intentionally using `any` here, same as initSegmentSignals below: Segment's
+// Intentionally using `any` here: Segment's
 // bootstrap snippet dynamically creates and mutates `window.analytics` as
 // both an array-backed queue and an object with runtime-assigned methods, so
 // it can't be meaningfully typed.
@@ -13,10 +14,11 @@ type AnalyticsWindow = any;
 // Safeguard, not a fix: attaches the consent-gating middleware to whatever
 // window.analytics instance exists, regardless of who created it. A
 // third-party script (e.g. a GTM tag) can win the race to set
-// `analytics.invoked`, in which case initSegmentSignals below bails out
+// `analytics.invoked`, in which case initSegment below bails out
 // before ever attaching it. This keeps consent enforced.
 function ensureConsentMiddlewareAttached(
-  consentRef: React.RefObject<boolean>,
+  consentRef: { current: boolean },
+  allowConsentReporting: boolean,
 ): boolean {
   const win = window as AnalyticsWindow;
   const analytics = win.analytics;
@@ -26,7 +28,9 @@ function ensureConsentMiddlewareAttached(
   }
 
   if (!analytics.__consentMiddlewareAttached) {
-    analytics.addSourceMiddleware(segmentConsentMiddleware(consentRef));
+    analytics.addSourceMiddleware(
+      segmentConsentMiddleware(consentRef, allowConsentReporting),
+    );
     analytics.__consentMiddlewareAttached = true;
   }
 
@@ -34,27 +38,26 @@ function ensureConsentMiddlewareAttached(
 }
 
 /**
- * Sets up the window.analytics stub queue and kicks off the v1 CDN loads
- * (analytics.js v1 + the Signals UMD plugin), exactly as the original
- * inline snippet did — just parameterized on writeKey instead of reading
- * it from document.currentScript, so it can be called imperatively.
+ * Sets up the window.analytics stub queue and loads analytics.js v1,
+ * parameterized on writeKey instead of reading it from document.currentScript.
  */
-function initSegmentSignals(
+function initSegment(
   writeKey: string,
-  consentRef: React.RefObject<boolean>,
+  consentRef: { current: boolean },
   signalsUrl?: string,
+  allowConsentReporting = false,
 ) {
   const win = window as AnalyticsWindow;
   const globalKey = "analytics";
   const analytics = (win.analytics = win.analytics || []);
 
   if (analytics.initialize) {
-    ensureConsentMiddlewareAttached(consentRef);
+    ensureConsentMiddlewareAttached(consentRef, allowConsentReporting);
     return; // already loaded, no-op
   }
   if (analytics.invoked) {
     console.warn("Segment snippet included twice.");
-    ensureConsentMiddlewareAttached(consentRef);
+    ensureConsentMiddlewareAttached(consentRef, allowConsentReporting);
     return;
   }
 
@@ -134,43 +137,49 @@ function initSegmentSignals(
     analytics._loadOptions = opts;
   };
 
-  analytics.loadWithSignals = function (key: string, opts?: unknown) {
-    win.signalsPluginReady = function (SignalsPlugin: new () => unknown) {
-      const signalsPlugin = new SignalsPlugin();
-      analytics.register(signalsPlugin);
-    };
-
-    if (signalsUrl) {
-      const signalsScript = document.createElement("script");
-      signalsScript.type = "text/javascript";
-      signalsScript.src = signalsUrl;
-      signalsScript.async = true;
-      const insertionPoint = firstScript?.parentNode;
-      if (insertionPoint) {
-        insertionPoint.insertBefore(signalsScript, firstScript);
-      } else {
-        document.head.appendChild(signalsScript);
-      }
+  const loadAnalyticsIfAllowed = (key: string, opts?: unknown) => {
+    if (!consentRef.current) {
+      analytics.__consentTemplatePendingLoad = () =>
+        loadAnalyticsIfAllowed(key, opts);
+      return;
     }
 
+    delete analytics.__consentTemplatePendingLoad;
     analytics.load(key, opts);
+    analytics.page();
   };
 
-  ensureConsentMiddlewareAttached(consentRef);
+  if (signalsUrl) {
+    analytics.loadWithSignals = function (key: string, opts?: unknown) {
+      loadSegmentSignals(
+        win,
+        (plugin) => analytics.register(plugin),
+        signalsUrl,
+        () => loadAnalyticsIfAllowed(key, opts),
+        (error) => {
+          console.error(`[Consent template] ${error.message}`);
+          loadAnalyticsIfAllowed(key, opts);
+        },
+        firstScript,
+      );
+    };
+  }
 
-  analytics.loadWithSignals(analytics._writeKey);
-  analytics.page();
+  ensureConsentMiddlewareAttached(consentRef, allowConsentReporting);
+
+  if (signalsUrl) {
+    analytics.loadWithSignals(analytics._writeKey);
+  } else {
+    loadAnalyticsIfAllowed(analytics._writeKey);
+  }
 }
-
-// GTM loads asynchronously, so a third-party analytics instance may not
-// exist yet on mount — poll for it at this interval.
-const CONSENT_MIDDLEWARE_POLL_INTERVAL_MS = 250;
 
 type SegmentLoaderProps = {
   enabled: boolean;
   consentRef: React.RefObject<boolean>;
   writeKey?: string;
   signalsUrl?: string;
+  allowConsentReporting?: boolean;
 };
 
 export function SegmentLoader({
@@ -178,37 +187,40 @@ export function SegmentLoader({
   consentRef,
   writeKey,
   signalsUrl,
+  allowConsentReporting = false,
 }: SegmentLoaderProps) {
   const initializedRef = useRef(false);
 
   // Runs regardless of `enabled`/`writeKey` — gates any analytics instance
-  // on the page, not just one this component initializes itself.
+  // already present on the page.
   useEffect(() => {
-    if (ensureConsentMiddlewareAttached(consentRef)) {
+    ensureConsentMiddlewareAttached(consentRef, allowConsentReporting);
+  }, [allowConsentReporting, consentRef]);
+
+  useEffect(() => {
+    if (!writeKey || !enabled) {
       return;
     }
 
-    let elapsed = 0;
-    const interval = setInterval(() => {
-      elapsed += CONSENT_MIDDLEWARE_POLL_INTERVAL_MS;
-      const attached = ensureConsentMiddlewareAttached(consentRef);
-      if (attached || elapsed >= 10_000) {
-        clearInterval(interval);
-      }
-    }, CONSENT_MIDDLEWARE_POLL_INTERVAL_MS);
+    const analytics = (window as AnalyticsWindow).analytics;
+    if (typeof analytics?.__consentTemplatePendingLoad === "function") {
+      analytics.__consentTemplatePendingLoad();
+      return;
+    }
 
-    return () => clearInterval(interval);
-  }, [consentRef]);
-
-  useEffect(() => {
-    if (!writeKey || !enabled || initializedRef.current) {
+    if (initializedRef.current) {
       return;
     }
 
     initializedRef.current = true;
 
-    initSegmentSignals(writeKey, consentRef, signalsUrl);
-  }, [enabled, writeKey, consentRef, signalsUrl]);
+    initSegment(
+      writeKey,
+      consentRef,
+      signalsUrl,
+      allowConsentReporting,
+    );
+  }, [enabled, writeKey, consentRef, signalsUrl, allowConsentReporting]);
 
   return null;
 }

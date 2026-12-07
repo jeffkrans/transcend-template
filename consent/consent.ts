@@ -9,6 +9,9 @@ export const DEFAULT_CONSENT_PURPOSE_MAPPING: ConsentPurposeMapping = {
 };
 
 export type ConsentPurposeValue = boolean | "Auto";
+export type AutoConsentPolicy = "deny" | "grant";
+
+export const DEFAULT_AUTO_CONSENT_POLICY: AutoConsentPolicy = "deny";
 
 // Structurally compatible with the consent object exposed by window.airgap.
 export type AnalyticsConsent = {
@@ -28,11 +31,6 @@ export type TrackingConsentState = {
   analyticsGranted: boolean;
   advertisingGranted: boolean;
 };
-
-export type ConsentFailurePolicy = "fail_closed";
-
-export const DEFAULT_CONSENT_FAILURE_POLICY: ConsentFailurePolicy =
-  "fail_closed";
 
 export function getConsentLevel(
   consent: AnalyticsConsent,
@@ -60,13 +58,17 @@ export function getConsentLevel(
   return "consent_removed";
 }
 
-function resolveGrantedValue(value: ConsentPurposeValue | undefined): boolean {
-  return value === true || value === "Auto";
+function resolveGrantedValue(
+  value: ConsentPurposeValue | undefined,
+  autoConsentPolicy: AutoConsentPolicy,
+): boolean {
+  return value === true || (value === "Auto" && autoConsentPolicy === "grant");
 }
 
 export function resolveTrackingConsent(
   consent: AnalyticsConsent | undefined,
   mapping: ConsentPurposeMapping = DEFAULT_CONSENT_PURPOSE_MAPPING,
+  autoConsentPolicy: AutoConsentPolicy = DEFAULT_AUTO_CONSENT_POLICY,
 ): TrackingConsentState {
   if (!consent) {
     return {
@@ -81,21 +83,25 @@ export function resolveTrackingConsent(
 
   return {
     consentLevel: getConsentLevel(consent, mapping),
-    analyticsGranted: resolveGrantedValue(analyticsValue),
-    advertisingGranted: resolveGrantedValue(advertisingValue),
+    analyticsGranted: resolveGrantedValue(analyticsValue, autoConsentPolicy),
+    advertisingGranted: resolveGrantedValue(advertisingValue, autoConsentPolicy),
   };
 }
 
 export function isAnalyticsConsentGranted(
   consent: AnalyticsConsent | undefined,
   mapping: ConsentPurposeMapping = DEFAULT_CONSENT_PURPOSE_MAPPING,
+  autoConsentPolicy: AutoConsentPolicy = DEFAULT_AUTO_CONSENT_POLICY,
 ): boolean {
-  return resolveTrackingConsent(consent, mapping).analyticsGranted;
+  return resolveTrackingConsent(consent, mapping, autoConsentPolicy)
+    .analyticsGranted;
 }
 
 export function isAdvertisingConsentGranted(
   consent: AnalyticsConsent | undefined,
   mapping: ConsentPurposeMapping = DEFAULT_CONSENT_PURPOSE_MAPPING,
+  autoConsentPolicy: AutoConsentPolicy = DEFAULT_AUTO_CONSENT_POLICY,
 ): boolean {
-  return resolveTrackingConsent(consent, mapping).advertisingGranted;
+  return resolveTrackingConsent(consent, mapping, autoConsentPolicy)
+    .advertisingGranted;
 }

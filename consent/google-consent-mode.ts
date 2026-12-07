@@ -1,4 +1,4 @@
-import type { TrackingConsentState } from "./analytics-consent";
+import type { TrackingConsentState } from "./consent";
 
 export type GoogleConsentCommand = (
   command: string,
@@ -10,14 +10,31 @@ export type GoogleConsentWindow = {
   gtag?: GoogleConsentCommand;
 };
 
-export const GOOGLE_CONSENT_DEFAULT_SCRIPT = `
+declare global {
+  interface Window {
+    gtag?: GoogleConsentCommand;
+  }
+}
+
+export function createGoogleConsentDefaultScript(
+  developerId?: string,
+): string {
+  let developerIdCommand = "";
+  if (developerId) {
+    const developerIdKey = JSON.stringify(
+      `developer_id.${developerId}`,
+    ).replace(/</g, "\\u003c");
+    developerIdCommand = `window.gtag("set", ${developerIdKey}, true);`;
+  }
+
+  return `
   window.dataLayer = window.dataLayer || [];
 
   window.gtag = function gtag() {
     window.dataLayer.push(arguments);
   };
 
-  window.gtag("set", "developer_id.dODQ2Mj", true);
+  ${developerIdCommand}
 
   window.gtag("consent", "default", {
     analytics_storage: "denied",
@@ -29,6 +46,10 @@ export const GOOGLE_CONSENT_DEFAULT_SCRIPT = `
     security_storage: "denied"
   });
 `;
+}
+
+export const GOOGLE_CONSENT_DEFAULT_SCRIPT =
+  createGoogleConsentDefaultScript();
 
 export function updateGoogleConsentMode(
   target: GoogleConsentWindow,

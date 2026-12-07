@@ -4,7 +4,7 @@ import {
   isAdvertisingConsentGranted,
   isAnalyticsConsentGranted,
   resolveTrackingConsent,
-} from "./analytics-consent";
+} from "../consent/consent";
 
 describe("tracking consent resolution", () => {
   it("fails closed for unavailable or missing consent", () => {
@@ -90,7 +90,7 @@ describe("tracking consent resolution", () => {
     });
   });
 
-  it("normalizes Auto to granted while keeping the consent level implicit", () => {
+  it("denies Auto by default while keeping the consent level implicit", () => {
     const consent = {
       confirmed: true,
       purposes: { Analytics: "Auto" as const, Advertising: "Auto" as const },
@@ -99,21 +99,35 @@ describe("tracking consent resolution", () => {
     expect(getConsentLevel(consent)).toBe("implicit");
     expect(resolveTrackingConsent(consent)).toEqual({
       consentLevel: "implicit",
-      analyticsGranted: true,
-      advertisingGranted: true,
+      analyticsGranted: false,
+      advertisingGranted: false,
     });
   });
 
-  it("grants Auto for one purpose but honors explicit false for the other", () => {
+  it("can grant Auto by explicit policy while honoring explicit false", () => {
     const consent = {
       confirmed: true,
       purposes: { Analytics: "Auto" as const, Advertising: false },
     };
 
-    expect(resolveTrackingConsent(consent)).toEqual({
+    expect(resolveTrackingConsent(consent, undefined, "grant")).toEqual({
       consentLevel: "implicit",
       analyticsGranted: true,
       advertisingGranted: false,
+    });
+  });
+
+  it("denies Auto by default and supports an explicit grant policy", () => {
+    const consent = {
+      confirmed: true,
+      purposes: { Analytics: "Auto" as const, Advertising: "Auto" as const },
+    };
+
+    expect(resolveTrackingConsent(consent).analyticsGranted).toBe(false);
+    expect(resolveTrackingConsent(consent, undefined, "grant")).toEqual({
+      consentLevel: "implicit",
+      analyticsGranted: true,
+      advertisingGranted: true,
     });
   });
 

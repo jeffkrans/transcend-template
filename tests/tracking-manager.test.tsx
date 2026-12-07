@@ -2,22 +2,41 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import type { AnalyticsConsent } from "../consent/consent";
+import type { AirgapInstance } from "../consent/airgap";
 
-vi.mock("./segment-loader", () => ({
-  SegmentLoader: ({ enabled }: { enabled: boolean }) => (
-    <div data-testid="segment-loader">{String(enabled)}</div>
-  ),
+const segmentLoaderMockState = vi.hoisted(() => ({
+  refs: [] as Array<{ current: boolean }>,
 }));
 
-vi.mock("./gtm-loader", () => ({
+vi.mock("../tracking/segment-loader", () => ({
+  SegmentLoader: ({
+    enabled,
+    consentRef,
+  }: {
+    enabled: boolean;
+    consentRef: { current: boolean };
+  }) => {
+    segmentLoaderMockState.refs.push(consentRef);
+    return <div data-testid="segment-loader">{String(enabled)}</div>;
+  },
+}));
+
+vi.mock("../tracking/gtm-loader", () => ({
   GtmLoader: ({ enabled }: { enabled: boolean }) => (
     <div data-testid="gtm-loader">{String(enabled)}</div>
   ),
 }));
 
-import { ReactTrackingManager as TrackingManager } from "./react-tracking-manager";
+import { TrackingManager as CoreTrackingManager } from "../tracking/tracking-manager";
+
+function TrackingManager() {
+  return <CoreTrackingManager enableConsentReporting />;
+}
 
 beforeEach(() => {
+  segmentLoaderMockState.refs.length = 0;
+  window.gtag = undefined;
   window.analytics = {
     // Mirrors the real analytics.js behavior verified in the browser
     // console: identify's third argument is a callback fired once the
@@ -32,21 +51,8 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-type Consent = {
-  confirmed?: boolean;
-  purposes: {
-    Analytics?: boolean;
-    Advertising?: boolean;
-  };
-};
-
-type AirgapInstance = {
-  getConsent: () => Consent;
-  addEventListener: (event: "consent-change", callback: () => void) => void;
-};
-
-describe("ReactTrackingManager", () => {
-  function mockAirgap(consent: Consent) {
+describe("TrackingManager", () => {
+  function mockAirgap(consent: AnalyticsConsent) {
     const addEventListener = vi.fn();
     const airgapInstance: AirgapInstance = {
       getConsent: () => consent,
@@ -109,7 +115,7 @@ describe("ReactTrackingManager", () => {
     });
   });
 
-  it("defaults both providers to enabled when consent is undefined", async () => {
+  it("disables providers when consent purposes are missing", async () => {
     mockAirgap({
       purposes: {},
     });
@@ -117,10 +123,121 @@ describe("ReactTrackingManager", () => {
     render(<TrackingManager />);
 
     await waitFor(() => {
-      expect(screen.getByTestId("segment-loader").textContent).toBe("true");
+      expect(screen.getByTestId("segment-loader").textContent).toBe("false");
+      expect(screen.getByTestId("gtm-loader").textContent).toBe("false");
+    });
+  });
 
+  it("fails closed for only the provider whose consent purpose is missing", async () => {
+    mockAirgap({
+      confirmed: true,
+      purposes: { Analytics: true },
+    });
+
+    render(<TrackingManager />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("segment-loader").textContent).toBe("true");
+      expect(screen.getByTestId("gtm-loader").textContent).toBe("false");
+    });
+  });
+
+  it("applies the configured Auto consent policy", async () => {
+    mockAirgap({
+      confirmed: true,
+      purposes: { Analytics: "Auto", Advertising: "Auto" },
+    });
+
+    render(<CoreTrackingManager autoConsentPolicy="grant" />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("segment-loader").textContent).toBe("true");
       expect(screen.getByTestId("gtm-loader").textContent).toBe("true");
     });
+  });
+
+  it("denies Auto in Google Consent Mode by default", async () => {
+    const gtag = vi.fn();
+    window.gtag = gtag;
+    mockAirgap({
+      confirmed: true,
+      purposes: { Analytics: "Auto", Advertising: "Auto" },
+    });
+
+    render(<CoreTrackingManager />);
+
+    await waitFor(() => {
+      expect(gtag).toHaveBeenCalledWith("consent", "update", {
+        analytics_storage: "denied",
+        ad_storage: "denied",
+        ad_user_data: "denied",
+        ad_personalization: "denied",
+      });
+    });
+  });
+
+  it("shares the consent reference across manager remounts", async () => {
+    mockAirgap({
+      confirmed: true,
+      purposes: { Analytics: true, Advertising: true },
+    });
+
+    const firstRender = render(<CoreTrackingManager />);
+    await waitFor(() => {
+      expect(segmentLoaderMockState.refs.length).toBeGreaterThan(0);
+    });
+    const initialRef = segmentLoaderMockState.refs[0];
+
+    firstRender.unmount();
+    expect(initialRef.current).toBe(false);
+    render(<CoreTrackingManager />);
+
+    await waitFor(() => {
+      expect(segmentLoaderMockState.refs.length).toBeGreaterThan(1);
+    });
+    expect(segmentLoaderMockState.refs.at(-1)).toBe(initialRef);
+  });
+
+  it("fails closed when the configured purposes are invalid", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { ready } = mockAirgap({
+      confirmed: true,
+      purposes: { Analytics: true, Advertising: true },
+    });
+
+    render(
+      <CoreTrackingManager
+        consentPurposeMapping={{
+          analytics: "same",
+          advertising: "same",
+        }}
+      />,
+    );
+
+    expect(ready).not.toHaveBeenCalled();
+    expect(screen.getByTestId("segment-loader").textContent).toBe("false");
+    expect(screen.getByTestId("gtm-loader").textContent).toBe("false");
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[Consent template] Analytics and advertising purpose mappings must be distinct.",
+    );
+
+    errorSpy.mockRestore();
+  });
+
+  it("does not report consent unless reporting is opted in", async () => {
+    mockAirgap({
+      confirmed: true,
+      purposes: { Analytics: true, Advertising: true },
+    });
+
+    render(<CoreTrackingManager />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("segment-loader").textContent).toBe("true");
+    });
+
+    expect(window.analytics?.identify).not.toHaveBeenCalled();
+    expect(window.analytics?.track).not.toHaveBeenCalled();
   });
 
   it("registers a consent-change listener", () => {
@@ -355,7 +472,7 @@ describe("ReactTrackingManager", () => {
     // per spec, even pre-existing confirmed consent doesn't need it on the
     // first load of a session.
     describe("on a live consent-change", () => {
-      function mockLiveConsentChange(initial: Consent) {
+      function mockLiveConsentChange(initial: AnalyticsConsent) {
         let consent = initial;
         let consentChangeHandler: (() => void) | undefined;
 
@@ -371,7 +488,7 @@ describe("ReactTrackingManager", () => {
         };
 
         return {
-          setConsent: (next: Consent) => {
+          setConsent: (next: AnalyticsConsent) => {
             consent = next;
           },
           fireChange: () => consentChangeHandler?.(),

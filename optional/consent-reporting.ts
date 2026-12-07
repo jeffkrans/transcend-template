@@ -1,7 +1,7 @@
 import type {
   AnalyticsConsent,
   TrackingConsentState,
-} from "./analytics-consent";
+} from "../consent/consent";
 
 export const PREFERENCES_UPDATED_EVENT = "preferences_updated";
 
