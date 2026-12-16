@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { isConsentReportEvent } from "../optional/consent-reporting";
 import { segmentConsentMiddleware } from "../tracking/segment-middleware";
 
 describe("segmentConsentMiddleware", () => {
@@ -44,13 +45,40 @@ describe("segmentConsentMiddleware", () => {
     expect(next).not.toHaveBeenCalled();
   });
 
+  it("has no event exceptions unless a policy is supplied", () => {
+    const next = vi.fn();
+    const middleware = segmentConsentMiddleware({ current: false });
+
+    middleware({
+      payload: { obj: { type: "track", event: "preferences_updated" } },
+      next,
+    });
+
+    expect(next).not.toHaveBeenCalled();
+  });
+
+  it("consults a custom exception policy only while consent is denied", () => {
+    const allowEvent = vi.fn(() => false);
+    const next = vi.fn();
+    const payload = { obj: { type: "track", event: "qa_test" } };
+
+    segmentConsentMiddleware({ current: true }, allowEvent)({ payload, next });
+    expect(allowEvent).not.toHaveBeenCalled();
+    expect(next).toHaveBeenCalledTimes(1);
+
+    next.mockClear();
+    segmentConsentMiddleware({ current: false }, allowEvent)({ payload, next });
+    expect(allowEvent).toHaveBeenCalledWith(payload.obj);
+    expect(next).not.toHaveBeenCalled();
+  });
+
   it("allows consent reports through when explicitly enabled", () => {
     const next = vi.fn();
     const payload = {
       obj: { type: "identify", traits: { consent_level: "consent_removed" } },
     };
 
-    segmentConsentMiddleware({ current: false }, true)({ payload, next });
+    segmentConsentMiddleware({ current: false }, isConsentReportEvent)({ payload, next });
 
     expect(next).toHaveBeenCalledWith(payload);
   });
@@ -61,7 +89,7 @@ describe("segmentConsentMiddleware", () => {
       obj: { type: "track", event: "preferences_updated" },
     };
 
-    segmentConsentMiddleware({ current: false }, true)({ payload, next });
+    segmentConsentMiddleware({ current: false }, isConsentReportEvent)({ payload, next });
 
     expect(next).toHaveBeenCalledWith(payload);
   });
@@ -88,7 +116,7 @@ describe("segmentConsentMiddleware", () => {
 
   it("blocks malformed consent reports when reporting is enabled", () => {
     const next = vi.fn();
-    const middleware = segmentConsentMiddleware({ current: false }, true);
+    const middleware = segmentConsentMiddleware({ current: false }, isConsentReportEvent);
 
     middleware({
       payload: {

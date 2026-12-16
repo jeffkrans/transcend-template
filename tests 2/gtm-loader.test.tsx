@@ -96,6 +96,40 @@ describe("GtmLoader", () => {
     expect(script?.getAttribute("src")).toContain("gtm_preview=preview");
   });
 
+  it("URL-encodes preview credentials", () => {
+    render(
+      <GtmLoader
+        enabled={true}
+        gtmId="GTM-TEST"
+        previewId="env-1&x=y"
+        authToken="a b#c"
+      />,
+    );
+
+    const src = document
+      .querySelector('script[src*="googletagmanager.com/gtm.js"]')
+      ?.getAttribute("src");
+
+    expect(src).toContain("gtm_auth=a%20b%23c");
+    expect(src).toContain("gtm_preview=env-1%26x%3Dy");
+    expect(src).not.toContain("&x=y");
+  });
+
+  it("logs when the GTM script fails to load", () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    render(<GtmLoader enabled={true} gtmId="GTM-TEST" />);
+
+    document
+      .querySelector('script[src*="googletagmanager.com/gtm.js"]')
+      ?.dispatchEvent(new Event("error"));
+
+    expect(errorSpy).toHaveBeenCalledWith(
+      "[Consent template] Failed to load GTM container GTM-TEST.",
+    );
+    errorSpy.mockRestore();
+  });
+
   it("initializes only once", () => {
     const { rerender } = render(<GtmLoader enabled={true} {...GTM_PROPS} />);
 

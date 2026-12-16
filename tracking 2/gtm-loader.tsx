@@ -13,6 +13,12 @@ type DataLayerEvent = {
   "gtm.start"?: number;
 };
 
+// The consuming application decides when GTM may initialize; this loader does
+// not assume which consent purpose that requires. Under Advanced Consent Mode
+// GTM may load immediately with Google consent defaults denied; under Basic
+// Consent Mode, gate it on the purposes the client approved. Once initialized,
+// disabling the loader does not unload GTM: later enforcement depends on
+// Airgap, Google Consent Mode and the container's tag-level consent checks.
 type GtmLoaderProps = {
   enabled: boolean;
   gtmId?: string;
@@ -64,10 +70,13 @@ function initGtm(gtmId: string, previewId?: string, authToken?: string) {
   // production should hit the published container with just the ID.
   const previewParams =
     previewId && authToken
-      ? `&gtm_auth=${authToken}&gtm_preview=${previewId}&gtm_cookies_win=x`
+      ? `&gtm_auth=${encodeURIComponent(authToken)}&gtm_preview=${encodeURIComponent(previewId)}&gtm_cookies_win=x`
       : "";
 
   script.src = `https://www.googletagmanager.com/gtm.js?id=${gtmId}${previewParams}`;
+  script.onerror = () => {
+    console.error(`[Consent template] Failed to load GTM container ${gtmId}.`);
+  };
 
   const insertionPoint = firstScript?.parentNode;
   if (insertionPoint) {
